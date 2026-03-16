@@ -412,6 +412,7 @@
     .gallery-title { font-size:52px; font-weight:300; font-style:italic; color:var(--ink); line-height:0.95; letter-spacing:-2px; }
     .gallery-count { font-family:'Cormorant SC',serif; font-size:10px; letter-spacing:2.5px; color:var(--ink-2); padding-bottom:6px; }
     .gallery-grid { flex:1; overflow-y:auto; display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:16px 20px; align-content:start; }
+    .gallery-grid.empty { display:flex; align-items:center; justify-content:center; padding:0; }
     .gallery-grid::-webkit-scrollbar { display:none; }
     .photo-thumb { aspect-ratio:3/4; border-radius:3px; overflow:hidden; position:relative; cursor:pointer; border:1px solid var(--rule); }
     .photo-thumb:active { opacity:0.8; }
@@ -1041,6 +1042,7 @@
         </svg>
       </div>
       <div class="cam-flash" id="cam-flash"></div>
+      <input type="file" accept="image/*" capture="environment" id="cam-input" style="display:none" onchange="handleCamInput(this)">
 
       <!-- 3-item footer -->
       <div class="footer">
@@ -2364,9 +2366,9 @@
     const grid = document.getElementById('gallery-grid');
     grid.innerHTML = '';
     if (photos.length === 0) {
-      grid.style.display = 'flex';
+      grid.classList.add('empty');
       grid.innerHTML = `
-        <div style="grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 28px;gap:14px;text-align:center;">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;padding:28px;">
           <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" style="color:var(--ink-dim);opacity:0.5">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
             <circle cx="12" cy="13" r="4"/>
@@ -2377,16 +2379,19 @@
       document.getElementById('gallery-count').textContent = '0 photos';
       return;
     }
-    grid.style.display = '';
+    grid.classList.remove('empty');
     photos.forEach((p, i) => {
       const card = document.createElement('div');
       card.className = 'photo-thumb';
       card.style.background = photoBgs[p.bgIdx % photoBgs.length];
+      const imgContent = p.imageData
+        ? `<img src="${p.imageData}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">`
+        : `<svg width="100%" height="100%" viewBox="0 0 160 213" fill="none" style="position:absolute;inset:0;opacity:0.18" preserveAspectRatio="xMidYMid slice">
+            <defs><filter id="ptx${i}"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="4" seed="${i*11+5}"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply"/></filter></defs>
+            <rect width="160" height="213" filter="url(#ptx${i})" fill="#777"/>
+           </svg>`;
       card.innerHTML = `
-        <svg width="100%" height="100%" viewBox="0 0 160 213" fill="none" style="position:absolute;inset:0;opacity:0.18" preserveAspectRatio="xMidYMid slice">
-          <defs><filter id="ptx${i}"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="4" seed="${i*11+5}"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply"/></filter></defs>
-          <rect width="160" height="213" filter="url(#ptx${i})" fill="#777"/>
-        </svg>
+        ${imgContent}
         <div class="photo-tag">${p.tag}</div>
         <div class="photo-date">${p.date}</div>
         <div class="photo-proj">${p.project}</div>`;
@@ -2402,11 +2407,12 @@
     const bg  = photoBgs[p.bgIdx % photoBgs.length];
     const img = document.getElementById('photo-lb-img');
     img.style.background = bg;
-    img.innerHTML = `
-      <svg width="100%" height="100%" viewBox="0 0 160 213" fill="none" style="position:absolute;inset:0;opacity:0.22" preserveAspectRatio="xMidYMid slice">
-        <defs><filter id="plbf${idx}"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="4" seed="${idx*7+3}"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply"/></filter></defs>
-        <rect width="160" height="213" filter="url(#plbf${idx})" fill="#777"/>
-      </svg>`;
+    img.innerHTML = p.imageData
+      ? `<img src="${p.imageData}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">`
+      : `<svg width="100%" height="100%" viewBox="0 0 160 213" fill="none" style="position:absolute;inset:0;opacity:0.22" preserveAspectRatio="xMidYMid slice">
+          <defs><filter id="plbf${idx}"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="4" seed="${idx*7+3}"/><feColorMatrix type="saturate" values="0"/><feBlend in="SourceGraphic" mode="multiply"/></filter></defs>
+          <rect width="160" height="213" filter="url(#plbf${idx})" fill="#777"/>
+         </svg>`;
     document.getElementById('photo-lb-date').textContent = p.time ? `${p.date}  ·  ${p.time}` : p.date;
     document.getElementById('photo-lb-info').textContent = `${p.tag}  ·  ${p.project}`;
     document.getElementById('photo-lb-dim').classList.add('open');
@@ -2420,23 +2426,36 @@
   let _pendingPhoto = null;
 
   function snapPhoto() {
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const d      = new Date();
-    const h12    = d.getHours() % 12 || 12;
-    const ampm   = d.getHours() >= 12 ? 'pm' : 'am';
-    const timeStr = `${h12}:${d.getMinutes().toString().padStart(2,'0')} ${ampm}`;
-    _pendingPhoto = {
-      date: `${months[d.getMonth()]} ${d.getDate()}`,
-      time: timeStr,
-      tag:  `${cVal} rows`,
-      bgIdx: photos.length % photoBgs.length
+    // Reset file input so same file can be re-selected
+    const input = document.getElementById('cam-input');
+    input.value = '';
+    input.click();
+  }
+
+  function handleCamInput(input) {
+    const file = input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const d      = new Date();
+      const h12    = d.getHours() % 12 || 12;
+      const ampm   = d.getHours() >= 12 ? 'pm' : 'am';
+      const timeStr = `${h12}:${d.getMinutes().toString().padStart(2,'0')} ${ampm}`;
+      _pendingPhoto = {
+        date:      `${months[d.getMonth()]} ${d.getDate()}`,
+        time:      timeStr,
+        tag:       `${cVal} rows`,
+        bgIdx:     photos.length % photoBgs.length,
+        imageData: e.target.result
+      };
+      // Flash effect
+      const flash = document.getElementById('cam-flash');
+      flash.classList.remove('flash'); void flash.offsetWidth; flash.classList.add('flash');
+      if (settings.haptic && navigator.vibrate) navigator.vibrate([10, 4, 18]);
+      setTimeout(openPhotoAssign, 180);
     };
-    // Flash effect
-    const flash = document.getElementById('cam-flash');
-    flash.classList.remove('flash'); void flash.offsetWidth; flash.classList.add('flash');
-    if (settings.haptic && navigator.vibrate) navigator.vibrate([10, 4, 18]);
-    // Show assign sheet after brief delay
-    setTimeout(openPhotoAssign, 180);
+    reader.readAsDataURL(file);
   }
 
   function openPhotoAssign() {
